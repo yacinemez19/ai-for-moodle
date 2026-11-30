@@ -22,6 +22,22 @@
             </p>
         </div>
 
+        <!-- Section Profil -->
+        <div class="section">
+            <h3>🧩 Profil</h3>
+            <p class="info-text">Définit le prompt système et le contexte pré-chargé.</p>
+            <select id="profile-select" class="select-input">
+                <option value="default">Par défaut</option>
+            </select>
+            <p class="info" id="profile-info">Chargement des profils...</p>
+            <div id="profile-preload-section" style="display: none; margin-top: 8px;">
+                <p class="info" id="profile-rag-status" style="margin-bottom: 6px;"></p>
+                <button id="preload-profile-btn" class="secondary-btn">
+                    📦 Pré-charger le contexte du profil
+                </button>
+            </div>
+        </div>
+
         <!-- Section Mode Examen -->
         <div class="section">
             <h3>🎯 Mode d'affichage</h3>
@@ -136,6 +152,7 @@
             </button>
         </div>
     </div>
+    <script src="../profiles/loader.js"></script>
     <script src="popup.js"></script>
 </body>
 
