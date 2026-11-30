@@ -1,3 +1,7 @@
+if (typeof importScripts === 'function') {
+    importScripts('profiles/loader.js');
+}
+
 // ============================================
 // 1. CONSTRUCTION DU PROMPT
 // ============================================
@@ -83,8 +87,10 @@ function buildPromptTrueFalse(prompt, questionData) {
     return prompt;
 }
 
-function buildPrompt(questionData) {
-    let prompt = `Tu es un expert en droit. Tu réponds toujours de manière concise et précise. Et tu fais bien attention à donner des réponses correctes.\n`;
+function buildPrompt(questionData, profile) {
+    const persona = profile?.prompts?.persona ||
+        'Tu es un tuteur académique rigoureux et pédagogue. Tu réponds toujours de manière concise, précise et exacte.';
+    let prompt = `${persona}\n`;
     if (questionData.type === 'multichoice') {
         return buildPromptMultichoice(prompt, questionData);
     } else if (questionData.type === 'match') {
@@ -97,13 +103,13 @@ function buildPrompt(questionData) {
 }
 
 // ============================================
-// 2. APPEL API GEMINI AVEC FILE SEARCH
+// 2. APPEL API GEMINI AVEC PROFIL & FILE SEARCH
 // ============================================
 
 const DEFAULT_MODEL = 'gemini-4-neon';
 const SUPPORTED_THINKING_LEVELS = new Set(['low', 'medium', 'high']);
 
-async function callGeminiAPI(prompt, apiKey) {
+async function callGeminiAPI(prompt, apiKey, profile) {
     // Récupérer le modèle, la configuration RAG et le niveau de réflexion
     const storage = await chrome.storage.local.get(['model', 'fileStoreId', 'fileStoreStatus', 'thinkingLevel']);
     const model = storage.model || DEFAULT_MODEL;
@@ -112,7 +118,7 @@ async function callGeminiAPI(prompt, apiKey) {
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
-    console.log('[Background] Modèle:', model, '| Niveau de réflexion:', thinkingLevel);
+    console.log('[Background] Profil:', profile?.id || 'default', '| Modèle:', model, '| Niveau de réflexion:', thinkingLevel);
 
     // Construire le body de la requête
     const body = {
@@ -129,36 +135,49 @@ async function callGeminiAPI(prompt, apiKey) {
         }
     };
 
-    // Ajouter File Search si disponible
-    if (storage.fileStoreStatus === 'active' && storage.fileStoreId) {
-        console.log('[Background] RAG activé avec File Search Store:', storage.fileStoreId);
+    // Contexte inline du profil (texte / fichiers MD ou TXT)
+    const inlineContext = profile ? await ProfileLoader.loadProfileInlineContext(profile) : '';
 
+    // Collecter les File Search Stores actifs (profil + cours uploadés manuellement)
+    const activeStoreIds = [];
+    if (profile && profile.context.ragFiles.length > 0) {
+        const profileStore = await ensureProfileRagStore(profile, apiKey);
+        if (profileStore?.fileStoreId) {
+            activeStoreIds.push(profileStore.fileStoreId);
+        }
+    }
+    if (storage.fileStoreStatus === 'active' && storage.fileStoreId && !activeStoreIds.includes(storage.fileStoreId)) {
+        activeStoreIds.push(storage.fileStoreId);
+    }
+
+    const baseInstruction = activeStoreIds.length > 0
+        ? (profile?.prompts?.ragSystemInstruction || '')
+        : (profile?.prompts?.persona || '');
+
+    const systemParts = [];
+    if (baseInstruction.trim()) {
+        systemParts.push(baseInstruction.trim());
+    }
+    if (inlineContext.trim()) {
+        systemParts.push(`CONTEXTE PRÉ-CHARGÉ DU PROFIL (${profile.name}) :\n${inlineContext.trim()}`);
+    }
+
+    if (systemParts.length > 0) {
         body.systemInstruction = {
-            parts: [{
-                text: `Tu es un tuteur académique qui répond STRICTEMENT selon les cours fournis dans la base de connaissances.
-
-RÈGLES IMPÉRATIVES :
-1. Tu dois te baser UNIQUEMENT sur les documents indexés
-2. Si l'information n'est pas dans ces documents, tu dis "Je ne trouve pas cette information dans les cours fournis"
-3. Tu privilégies TOUJOURS le vocabulaire et les définitions exactes du cours
-4. Si ta connaissance générale contredit le cours, tu suis le cours
-5. Tu réponds de manière concise et pédagogique
-
-FORMAT DE RÉPONSE :
-- Réponds de manière structurée
-- Utilise le format demandé (REPONSE: / JUSTIFICATION:)
-- Reste dans le contexte académique de L2 droit`
-            }]
+            parts: [{ text: systemParts.join('\n\n') }]
         };
+    }
 
+    if (activeStoreIds.length > 0) {
+        console.log('[Background] RAG activé avec File Search Store(s):', activeStoreIds);
         // Référence : https://ai.google.dev/gemini-api/docs/file-search
         body.tools = [{
             file_search: {
-                file_search_store_names: [storage.fileStoreId]
+                file_search_store_names: activeStoreIds
             }
         }];
     } else {
-        console.log('[Background] RAG non activé, utilisation de la connaissance générale');
+        console.log('[Background] RAG non activé, utilisation du profil + connaissance générale');
     }
 
     // Log de la requête complète pour debug
@@ -277,6 +296,16 @@ async function uploadAndIndexFile(apiKey, fileData, fileStoreId) {
     }
     const byteArray = new Uint8Array(byteNumbers);
 
+    return uploadBytesToFileSearchStore(
+        apiKey,
+        byteArray,
+        fileData.name,
+        fileData.mimeType || 'application/pdf',
+        fileStoreId
+    );
+}
+
+async function uploadBytesToFileSearchStore(apiKey, byteArray, fileName, mimeType, fileStoreId) {
     // 2. Construire l’URL d’upload (media)
     const uploadUrl =
         `https://generativelanguage.googleapis.com/upload/v1beta/` +
@@ -288,7 +317,7 @@ async function uploadAndIndexFile(apiKey, fileData, fileStoreId) {
     const res = await fetch(uploadUrl, {
         method: 'POST',
         headers: {
-            'Content-Type': fileData.mimeType || 'application/pdf'
+            'Content-Type': mimeType || 'application/pdf'
         },
         body: byteArray
     });
@@ -321,13 +350,109 @@ async function uploadAndIndexFile(apiKey, fileData, fileStoreId) {
         attempts++;
         console.log(`[Background] Operation status (tentative ${attempts}):`, status.done);
         if (status.done) {
-            console.log('[Background] ✅ Indexation terminée pour', fileData.name);
+            console.log('[Background] ✅ Indexation terminée pour', fileName);
             return status; // contient la réponse finale
         }
     }
 
     console.warn('[Background] ⚠️ Operation pas terminée dans le temps imparti');
     return operation; // au pire tu renvoies l’operation pour info
+}
+
+// ============================================
+// 2C. PRÉ-CHARGEMENT RAG DES PROFILS
+// ============================================
+
+async function ensureProfileRagStore(profile, apiKey, forceReindex = false) {
+    const ragFiles = profile?.context?.ragFiles || [];
+    if (ragFiles.length === 0) {
+        return { fileStoreId: null, filesCount: 0, alreadyIndexed: true };
+    }
+
+    const signature = ProfileLoader.getProfileRagFilesSignature(profile);
+    const storage = await chrome.storage.local.get(['profileFileStores']);
+    const profileFileStores = storage.profileFileStores || {};
+    const cached = profileFileStores[profile.id];
+
+    if (!forceReindex && cached && cached.status === 'active' && cached.fileStoreId && cached.filesSignature === signature) {
+        console.log(`[Background] Store déjà indexé pour le profil ${profile.id}:`, cached.fileStoreId);
+        return {
+            fileStoreId: cached.fileStoreId,
+            filesCount: cached.files?.length || ragFiles.length,
+            alreadyIndexed: true
+        };
+    }
+
+    console.log(`[Background] Création du File Search Store pour le profil ${profile.id}...`);
+    const storeResponse = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/fileSearchStores?key=${apiKey}`,
+        {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                displayName: `Profile_${profile.id}`
+            })
+        }
+    );
+
+    if (!storeResponse.ok) {
+        const errorText = await storeResponse.text();
+        throw new Error(`Erreur création store profil (${storeResponse.status}): ${errorText.substring(0, 200)}`);
+    }
+
+    const store = await storeResponse.json();
+    const fileStoreId = store.name;
+    const uploadedFiles = [];
+
+    for (const fileSpec of ragFiles) {
+        const assetPath = `profiles/${profile.id}/${fileSpec.path}`;
+        const fileRes = await fetch(chrome.runtime.getURL(assetPath));
+        if (!fileRes.ok) {
+            throw new Error(`Fichier de profil introuvable: ${assetPath} (${fileRes.status})`);
+        }
+        const byteArray = new Uint8Array(await fileRes.arrayBuffer());
+        const fileName = fileSpec.name || fileSpec.path;
+        const mimeType = fileSpec.mimeType || 'application/pdf';
+
+        const uploaded = await uploadBytesToFileSearchStore(apiKey, byteArray, fileName, mimeType, fileStoreId);
+        uploadedFiles.push({
+            name: fileName,
+            uri: uploaded.name,
+            state: 'ACTIVE',
+            mimeType
+        });
+    }
+
+    profileFileStores[profile.id] = {
+        fileStoreId,
+        status: 'active',
+        files: uploadedFiles,
+        filesSignature: signature,
+        lastIndexDate: new Date().toISOString()
+    };
+
+    await chrome.storage.local.set({ profileFileStores });
+    console.log(`[Background] ✅ Contexte RAG pré-chargé pour le profil ${profile.id}: ${uploadedFiles.length} fichier(s)`);
+
+    return {
+        fileStoreId,
+        filesCount: uploadedFiles.length,
+        alreadyIndexed: false
+    };
+}
+
+async function handlePreloadProfile(message) {
+    const storage = await chrome.storage.local.get(['apiKey']);
+    const apiKey = message.apiKey || storage.apiKey;
+    if (!apiKey) {
+        throw new Error('Clé API non configurée. Enregistrez d\'abord votre clé API.');
+    }
+
+    const profile = message.profileId
+        ? await ProfileLoader.loadProfile(message.profileId)
+        : await ProfileLoader.getActiveProfile();
+
+    return ensureProfileRagStore(profile, apiKey, Boolean(message.forceReindex));
 }
 
 function sleep(ms) {
@@ -471,6 +596,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         return true; // Indique une réponse asynchrone
     }
+
+    if (message.action === 'preloadProfile') {
+        handlePreloadProfile(message)
+            .then(result => sendResponse({ success: true, data: result }))
+            .catch(error => sendResponse({ success: false, error: error.message }));
+
+        return true; // Indique une réponse asynchrone
+    }
 });
 
 // ============================================
@@ -491,19 +624,22 @@ chrome.commands.onCommand.addListener((command) => {
 async function handleAnalyze(questionData) {
     console.log('[Background] Analyzing question:', questionData);
 
-    // 1. Récupérer la clé API
+    // 1. Récupérer la clé API et le profil actif
     const storage = await chrome.storage.local.get(['apiKey']);
 
     if (!storage.apiKey) {
         throw new Error('Clé API non configurée. Ouvrez le popup pour la configurer.');
     }
 
+    const profile = await ProfileLoader.getActiveProfile();
+    console.log('[Background] Profil actif:', profile.id, `(${profile.name})`);
+
     // 2. Construire le prompt
-    const prompt = buildPrompt(questionData);
+    const prompt = buildPrompt(questionData, profile);
     console.log('[Background] Prompt:', prompt);
 
     // 3. Appeler Gemini
-    const apiResponse = await callGeminiAPI(prompt, storage.apiKey);
+    const apiResponse = await callGeminiAPI(prompt, storage.apiKey, profile);
     console.log('[Background] API Response:', apiResponse);
 
     // 4. Parser la réponse (passer le type de question pour un parsing spécifique)
