@@ -342,8 +342,14 @@ function setupEventListeners() {
     // Toggle du mode examen
     document.getElementById('exam-mode-toggle').addEventListener('change', handleExamModeToggle);
 
-    // Sélecteur de profil et pré-chargement
+    // Sélecteur de profil, visualiseur et pré-chargement
     document.getElementById('profile-select').addEventListener('change', handleProfileChange);
+    document.getElementById('view-profile-btn').addEventListener('click', () => {
+        const profileId = document.getElementById('profile-select').value;
+        chrome.tabs.create({
+            url: chrome.runtime.getURL(`profiles/viewer.html?id=${encodeURIComponent(profileId)}`)
+        });
+    });
     document.getElementById('preload-profile-btn').addEventListener('click', handlePreloadProfile);
 
     // Sélecteur de modèle
