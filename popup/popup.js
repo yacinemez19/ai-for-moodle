@@ -15,6 +15,7 @@ async function init() {
 async function loadConfiguration() {
     const result = await chrome.storage.local.get([
         'apiKey',
+        'model',
         'examMode',
         'thinkingLevel',
         'fileStoreId',
@@ -28,11 +29,15 @@ async function loadConfiguration() {
         document.getElementById('api-key').value = result.apiKey;
     }
 
+    // Charger le modèle
+    updateModelInterface(result.model || 'gemini-4-neon');
+
     // Charger le mode examen
     updateExamModeInterface(result.examMode || false);
 
-    // Charger le niveau de réflexion
-    updateThinkingLevelInterface(result.thinkingLevel || 'medium');
+    // Charger le niveau de réflexion (fallback minimal -> low pour les modèles récents)
+    const thinkingLevel = result.thinkingLevel === 'minimal' ? 'low' : (result.thinkingLevel || 'medium');
+    updateThinkingLevelInterface(thinkingLevel);
 
     // Mettre à jour l'interface RAG
     updateRAGInterface(result);
@@ -127,11 +132,45 @@ async function handleExamModeToggle() {
 }
 
 // ============================================
+// GESTION DU MODÈLE GEMINI
+// ============================================
+
+const modelDescriptions = {
+    'gemini-4-neon': '✨ <strong>Gemini 4 Neon</strong> — modèle Gemini 4 équilibré (recommandé)',
+    'gemini-4-carbon': '🧠 <strong>Gemini 4 Carbon</strong> — raisonnement approfondi',
+    'gemini-4-argon': '⚖️ <strong>Gemini 4 Argon</strong> — bon compromis vitesse / précision',
+    'gemini-4-hydrogen': '⚡ <strong>Gemini 4 Hydrogen</strong> — très rapide',
+    'gemini-3.8-flash': '🚀 <strong>Gemini 3.8 Flash</strong> — rapide et fiable',
+    'gemini-flash-latest': '🔄 <strong>Gemini Flash Latest</strong> — pointe toujours vers le dernier Flash'
+};
+
+function updateModelInterface(model) {
+    const select = document.getElementById('model-select');
+    const info = document.getElementById('model-info');
+
+    const resolvedModel = modelDescriptions[model] ? model : 'gemini-4-neon';
+    select.value = resolvedModel;
+    info.innerHTML = modelDescriptions[resolvedModel];
+}
+
+async function handleModelChange() {
+    const select = document.getElementById('model-select');
+    const model = select.value;
+
+    try {
+        await chrome.storage.local.set({ model });
+        updateModelInterface(model);
+        showStatus(`✅ Modèle sélectionné : ${model}`, 'success');
+    } catch (error) {
+        showStatus(`❌ Erreur : ${error.message}`, 'error');
+    }
+}
+
+// ============================================
 // GESTION DU NIVEAU DE RÉFLEXION
 // ============================================
 
 const thinkingLevelDescriptions = {
-    'minimal': '⚡ Ultra rapide, quasiment pas de réflexion',
     'low': '🚀 Rapide avec une réflexion légère',
     'medium': '⚖️ Équilibre entre vitesse et réflexion (recommandé)',
     'high': '🧠 Réflexion maximale pour les questions complexes'
@@ -141,8 +180,9 @@ function updateThinkingLevelInterface(thinkingLevel) {
     const select = document.getElementById('thinking-level-select');
     const info = document.getElementById('thinking-level-info');
 
-    select.value = thinkingLevel;
-    info.innerHTML = thinkingLevelDescriptions[thinkingLevel] || thinkingLevelDescriptions['high'];
+    const resolvedLevel = thinkingLevelDescriptions[thinkingLevel] ? thinkingLevel : 'medium';
+    select.value = resolvedLevel;
+    info.innerHTML = thinkingLevelDescriptions[resolvedLevel];
 }
 
 async function handleThinkingLevelChange() {
@@ -183,6 +223,9 @@ function setupEventListeners() {
 
     // Toggle du mode examen
     document.getElementById('exam-mode-toggle').addEventListener('change', handleExamModeToggle);
+
+    // Sélecteur de modèle
+    document.getElementById('model-select').addEventListener('change', handleModelChange);
 
     // Sélecteur de niveau de réflexion
     document.getElementById('thinking-level-select').addEventListener('change', handleThinkingLevelChange);

@@ -84,7 +84,7 @@ function buildPromptTrueFalse(prompt, questionData) {
 }
 
 function buildPrompt(questionData) {
-    prompt = `Tu es un expert en droit. Tu réponds toujours de manière concise et précise. Et tu fais bien attention à donner des réponses correctes.\n`;
+    let prompt = `Tu es un expert en droit. Tu réponds toujours de manière concise et précise. Et tu fais bien attention à donner des réponses correctes.\n`;
     if (questionData.type === 'multichoice') {
         return buildPromptMultichoice(prompt, questionData);
     } else if (questionData.type === 'match') {
@@ -100,14 +100,19 @@ function buildPrompt(questionData) {
 // 2. APPEL API GEMINI AVEC FILE SEARCH
 // ============================================
 
+const DEFAULT_MODEL = 'gemini-4-neon';
+const SUPPORTED_THINKING_LEVELS = new Set(['low', 'medium', 'high']);
+
 async function callGeminiAPI(prompt, apiKey) {
-    const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent';
+    // Récupérer le modèle, la configuration RAG et le niveau de réflexion
+    const storage = await chrome.storage.local.get(['model', 'fileStoreId', 'fileStoreStatus', 'thinkingLevel']);
+    const model = storage.model || DEFAULT_MODEL;
+    const rawThinkingLevel = storage.thinkingLevel || 'medium';
+    const thinkingLevel = SUPPORTED_THINKING_LEVELS.has(rawThinkingLevel) ? rawThinkingLevel : 'low';
 
-    // Récupérer la configuration RAG et le niveau de réflexion
-    const storage = await chrome.storage.local.get(['fileStoreId', 'fileStoreStatus', 'thinkingLevel']);
-    const thinkingLevel = storage.thinkingLevel || 'medium'; // Défaut: medium
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
-    console.log('[Background] Niveau de réflexion:', thinkingLevel);
+    console.log('[Background] Modèle:', model, '| Niveau de réflexion:', thinkingLevel);
 
     // Construire le body de la requête
     const body = {
@@ -115,8 +120,8 @@ async function callGeminiAPI(prompt, apiKey) {
             parts: [{ text: prompt }]
         }],
         generationConfig: {
-            // Gemini 3.x : temperature / topP / topK ne sont plus recommandés
-            // (ils contredisent l'optimisation du raisonnement). Voir doc « What's new in Gemini 3.5 ».
+            // Gemini 3.x / 4.x : temperature / topP / topK ne sont plus recommandés
+            // (ils contredisent l'optimisation du raisonnement).
             maxOutputTokens: 5000,
             thinkingConfig: {
                 thinkingLevel: thinkingLevel
@@ -366,7 +371,9 @@ function parseMatchResponse(text) {
 
 function parseGeminiResponse(data, questionType) {
     try {
-        const text = data.candidates[0].content.parts[0].text;
+        const parts = data.candidates[0].content.parts || [];
+        const textParts = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text);
+        const text = textParts.length > 0 ? textParts.join('\n') : parts[0].text;
 
         // Extraire la réponse
         const reponseMatch = text.match(/REPONSE:\s*(.+?)(?=\n|$)/i);
