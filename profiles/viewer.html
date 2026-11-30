@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="utf-8">
+    <title>Visualiseur de profil — Moodle Gemini Assistant</title>
+    <link rel="stylesheet" href="viewer.css">
+</head>
+
+<body>
+    <header class="topbar">
+        <div class="topbar-left">
+            <h1>🧩 Visualiseur de profil</h1>
+            <select id="profile-select" class="profile-select" aria-label="Choisir un profil"></select>
+        </div>
+        <div class="topbar-stats" id="profile-stats"></div>
+    </header>
+
+    <main class="layout">
+        <aside class="sidebar">
+            <div class="sidebar-group">
+                <div class="sidebar-title">Configuration</div>
+                <ul id="config-list" class="file-list"></ul>
+            </div>
+
+            <div class="sidebar-group">
+                <div class="sidebar-title">
+                    Fichiers inline <span id="inline-count" class="badge">0</span>
+                </div>
+                <ul id="inline-files-list" class="file-list"></ul>
+            </div>
+
+            <div class="sidebar-group" id="rag-files-group" style="display: none;">
+                <div class="sidebar-title">
+                    Fichiers RAG <span id="rag-count" class="badge">0</span>
+                </div>
+                <ul id="rag-files-list" class="file-list"></ul>
+            </div>
+        </aside>
+
+        <section class="content-pane">
+            <div class="content-header">
+                <div class="content-title-wrap">
+                    <h2 id="viewer-title">Sélectionnez un élément</h2>
+                    <span id="viewer-meta" class="meta-text"></span>
+                </div>
+                <div class="content-actions">
+                    <input type="search" id="search-input" class="search-input" placeholder="Rechercher dans le contenu..." style="display: none;">
+                    <span id="search-count" class="search-count"></span>
+                    <button id="copy-btn" class="action-btn" style="display: none;">📋 Copier</button>
+                </div>
+            </div>
+
+            <div id="viewer-body" class="viewer-body">
+                <p class="empty-state">Chargement du profil...</p>
+            </div>
+        </section>
+    </main>
+
+    <script src="loader.js"></script>
+    <script src="viewer.js"></script>
+</body>
+
+</html>
