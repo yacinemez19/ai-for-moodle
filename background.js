@@ -405,7 +405,7 @@ async function ensureProfileRagStore(profile, apiKey, forceReindex = false) {
     const uploadedFiles = [];
 
     for (const fileSpec of ragFiles) {
-        const assetPath = `profiles/${profile.id}/${fileSpec.path}`;
+        const assetPath = ProfileLoader.resolveProfileAssetPath(profile.id, fileSpec.path);
         const fileRes = await fetch(chrome.runtime.getURL(assetPath));
         if (!fileRes.ok) {
             throw new Error(`Fichier de profil introuvable: ${assetPath} (${fileRes.status})`);

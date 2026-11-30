@@ -36,6 +36,13 @@
         return chrome.runtime.getURL(relativePath);
     }
 
+    function resolveProfileAssetPath(profileId, assetPath) {
+        if (assetPath.startsWith('profiles/')) {
+            return assetPath;
+        }
+        return `profiles/${profileId}/${assetPath}`;
+    }
+
     async function fetchJsonAsset(relativePath) {
         const res = await fetch(getAssetUrl(relativePath));
         if (!res.ok) {
@@ -131,7 +138,7 @@
         }
 
         for (const relPath of profile.context.inlineFiles) {
-            const fullPath = `profiles/${profile.id}/${relPath}`;
+            const fullPath = resolveProfileAssetPath(profile.id, relPath);
             try {
                 const content = await fetchTextAsset(fullPath);
                 if (content && content.trim()) {
@@ -164,6 +171,7 @@
 
     global.ProfileLoader = {
         DEFAULT_PROFILE_ID,
+        resolveProfileAssetPath,
         loadRegistry,
         loadProfile,
         loadAllProfiles,
