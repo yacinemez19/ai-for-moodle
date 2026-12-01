@@ -22,6 +22,25 @@
             </p>
         </div>
 
+        <!-- Section Profil -->
+        <div class="section">
+            <h3>🧩 Profil</h3>
+            <p class="info-text">Définit le prompt système et le contexte pré-chargé.</p>
+            <select id="profile-select" class="select-input">
+                <option value="default">Par défaut</option>
+            </select>
+            <p class="info" id="profile-info">Chargement des profils...</p>
+            <button id="view-profile-btn" class="secondary-btn" style="margin-top: 8px;">
+                👁️ Visualiser le profil et ses fichiers
+            </button>
+            <div id="profile-preload-section" style="display: none; margin-top: 8px;">
+                <p class="info" id="profile-rag-status" style="margin-bottom: 6px;"></p>
+                <button id="preload-profile-btn" class="secondary-btn">
+                    📦 Pré-charger le contexte du profil
+                </button>
+            </div>
+        </div>
+
         <!-- Section Mode Examen -->
         <div class="section">
             <h3>🎯 Mode d'affichage</h3>
@@ -44,12 +63,28 @@
             <p class="info" id="current-mode-info">Mode actuel : <strong>Normal</strong></p>
         </div>
 
+        <!-- Section Modèle Gemini -->
+        <div class="section">
+            <h3>✨ Modèle Gemini</h3>
+            <p class="info-text">Choisissez le modèle Google Gemini utilisé pour l'analyse.</p>
+            <select id="model-select" class="select-input">
+                <option value="gemini-4-neon" selected>Gemini 4 Neon (recommandé)</option>
+                <option value="gemini-4-carbon">Gemini 4 Carbon</option>
+                <option value="gemini-4-argon">Gemini 4 Argon</option>
+                <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (rapide)</option>
+                <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
+                <option value="gemini-flash-latest">Gemini Flash Latest (alias auto)</option>
+            </select>
+            <p class="info" id="model-info">
+                <strong>Gemini 4 Neon</strong> — modèle Gemini 4 équilibré (recommandé).
+            </p>
+        </div>
+
         <!-- Section Niveau de Réflexion -->
         <div class="section">
             <h3>🧠 Niveau de Réflexion</h3>
             <p class="info-text">Contrôle la profondeur de raisonnement de l'IA.</p>
             <select id="thinking-level-select" class="select-input">
-                <option value="minimal">⚡ Minimal - Ultra rapide, pas de réflexion</option>
                 <option value="low">🚀 Low - Rapide, réflexion légère</option>
                 <option value="medium" selected>⚖️ Medium - Équilibré (recommandé)</option>
                 <option value="high">🧠 High - Réflexion maximale</option>
@@ -120,6 +155,7 @@
             </button>
         </div>
     </div>
+    <script src="../profiles/loader.js"></script>
     <script src="popup.js"></script>
 </body>
 

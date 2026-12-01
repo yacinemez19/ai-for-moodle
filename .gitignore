@@ -24,3 +24,4 @@ mes_cours/
 !GUIDE_RAG.md
 !USER_GUIDE.md
 !scripts/README.md
+!profiles/**/*.md

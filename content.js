@@ -1,10 +1,30 @@
 // ============================================
-// 1. EXTRACTION DOM
+// 1. EXTRACTION DOM (AVEC SUPPORT MATHJAX v2)
 // ============================================
+
+function extractCleanText(element) {
+    if (!element) return '';
+    const clone = element.cloneNode(true);
+
+    // Remplacer les <script type="math/tex"> par le LaTeX propre
+    clone.querySelectorAll('script[type^="math/tex"]').forEach(script => {
+        const latex = script.textContent.trim();
+        const isDisplay = (script.type || '').includes('mode=display');
+        const delimiter = isDisplay ? '$$' : '$';
+        script.replaceWith(document.createTextNode(`${delimiter}${latex}${delimiter}`));
+    });
+
+    // Supprimer les noeuds visuels/assistifs MathJax v2 qui dupliquent ou corrompent le texte
+    clone.querySelectorAll('.MathJax, .MathJax_Preview, .MathJax_Display, .MJX_Assistive_MathML, mjx-assistive-mml').forEach(node => {
+        node.remove();
+    });
+
+    return (clone.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+}
 
 function extractMultichoiceQuestion(questionDiv) {
     // Texte de la question
-    const questionText = questionDiv.querySelector('.qtext')?.innerText.trim();
+    const questionText = extractCleanText(questionDiv.querySelector('.qtext'));
     if (!questionText) return null;
 
     // Type de question
@@ -17,7 +37,7 @@ function extractMultichoiceQuestion(questionDiv) {
 
     optionDivs.forEach(div => {
         const letter = div.querySelector('.answernumber')?.innerText.trim();
-        const text = div.querySelector('.flex-fill')?.innerText.trim();
+        const text = extractCleanText(div.querySelector('.flex-fill'));
         if (letter && text) {
             options.push({ letter, text });
         }
@@ -30,7 +50,7 @@ function extractMultichoiceQuestion(questionDiv) {
 
 function extractMatchQuestion(questionDiv) {
     // Texte de la question
-    const questionText = questionDiv.querySelector('.qtext')?.innerText.trim();
+    const questionText = extractCleanText(questionDiv.querySelector('.qtext'));
     if (!questionText) return null;
 
     // Extraire les paires à associer
@@ -77,7 +97,7 @@ function extractMatchQuestion(questionDiv) {
 
 function extractTrueFalseQuestion(questionDiv) {
     // Texte de la question
-    const questionText = questionDiv.querySelector('.qtext')?.innerText.trim();
+    const questionText = extractCleanText(questionDiv.querySelector('.qtext'));
     if (!questionText) return null;
 
     // Vérifier la présence des deux options Vrai/Faux
@@ -129,7 +149,7 @@ function setupKeyboardShortcut() {
     // Écouter le raccourci Ctrl+K (ou Cmd+K sur Mac)
     document.addEventListener('keydown', (event) => {
         // Vérifier si Ctrl+K (ou Cmd+K sur Mac) est pressé
-        if ((event.ctrlKey || event.metaKey) && event.key === 'k') {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
             // Empêcher le comportement par défaut du navigateur
             event.preventDefault();
 
@@ -170,6 +190,14 @@ async function handleAnalyze() {
             { action: 'analyze', data: questionData },
             (response) => {
                 hideLoadingIndicator();
+                if (chrome.runtime.lastError) {
+                    alert(`❌ Erreur extension: ${chrome.runtime.lastError.message}`);
+                    return;
+                }
+                if (!response) {
+                    alert('❌ Aucune réponse du service worker. Rechargez l\'extension dans chrome://extensions/.');
+                    return;
+                }
                 if (response.success) {
                     if (examMode) {
                         // Mode examen : mettre en évidence la bonne réponse
@@ -218,12 +246,21 @@ function highlightCorrectAnswer(questionData, responseData) {
 
     const answer = responseData.answer.toLowerCase();
 
-    // QCM : mise en gras de la bonne réponse
+    // QCM : mise en évidence de la bonne réponse
     if (questionData.type === 'multichoice') {
-        // Extraire la/les lettre(s) de la réponse (ex: "a.", "b.", "a. et c.")
-        const letterMatches = answer.match(/[a-z]\./g);
+        // Extraire la/les lettre(s) de la réponse (ex: "a.", "b", "**a.**", "a et c", "a, c")
+        const cleanedAnswer = answer.replace(/[*`[\]()]/g, ' ');
+        const letters = [];
+        cleanedAnswer
+            .split(/\s*(?:,|\bet\b|\band\b|&|\/|;)\s*|\s+/)
+            .forEach(token => {
+                const m = token.trim().match(/^([a-z])\.?$/);
+                if (m && !letters.includes(m[1])) {
+                    letters.push(m[1]);
+                }
+            });
 
-        if (!letterMatches) {
+        if (letters.length === 0) {
             console.warn('[Exam Mode] Impossible d\'extraire la lettre de réponse:', answer);
             return;
         }
@@ -235,20 +272,19 @@ function highlightCorrectAnswer(questionData, responseData) {
         const optionDivs = questionDiv.querySelectorAll('.answer > div[class^="r"]');
 
         // Pour chaque lettre trouvée
-        letterMatches.forEach(letterWithDot => {
-            const letter = letterWithDot.replace('.', '');
-
+        letters.forEach(letter => {
             optionDivs.forEach(div => {
                 const answerNumber = div.querySelector('.answernumber');
                 if (answerNumber) {
                     const optionLetter = answerNumber.innerText.trim().toLowerCase().replace('.', '');
 
                     if (optionLetter === letter) {
-                        // Ajouter un point à la fin du texte de la réponse
+                        // Ajouter un point à la fin du dernier <p> (inline) sinon à la fin du conteneur
                         const textContainer = div.querySelector('.flex-fill, .ms-1, [data-region="answer-label"]');
                         if (textContainer) {
-                            // Ajouter le point comme nœud texte pour préserver la structure HTML
-                            textContainer.appendChild(document.createTextNode('.'));
+                            const paragraphs = textContainer.querySelectorAll('p');
+                            const target = paragraphs.length > 0 ? paragraphs[paragraphs.length - 1] : textContainer;
+                            target.appendChild(document.createTextNode('.'));
                         }
                     }
                 }
