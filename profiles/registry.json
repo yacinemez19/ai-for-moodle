@@ -4,6 +4,7 @@
     "default",
     "pde-reduction-s1",
     "pde-reduction-s2",
-    "pde-reduction-s3"
+    "pde-reduction-s3",
+    "pde-reduction-tp"
   ]
 }
